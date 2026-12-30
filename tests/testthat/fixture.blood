@@ -1,0 +1,143 @@
+namespace fix
+
+@repr(C) @derive(Copy)
+pub struct Span { pub score: i32, pub from: u64, pub share: f64, pub ok: bool }
+
+@export("fx_sum")
+pub fn sum(xs: [f64]) -> f64 {
+    let t: f64 = 0.0
+    for x in xs { t += x }
+    t
+}
+@export("fx_len_f64")
+pub fn len_f64(xs: [f64]) -> u64 { xs.len() }
+@export("fx_id_f64")
+pub fn id_f64(x: f64) -> f64 { x }
+@export("fx_id_f32")
+pub fn id_f32(x: f32) -> f32 { x }
+@export("fx_id_i8")
+pub fn id_i8(x: i8) -> i8 { x }
+@export("fx_id_i16")
+pub fn id_i16(x: i16) -> i16 { x }
+@export("fx_id_i32")
+pub fn id_i32(x: i32) -> i32 { x }
+@export("fx_id_i64")
+pub fn id_i64(x: i64) -> i64 { x }
+@export("fx_id_u8")
+pub fn id_u8(x: u8) -> u8 { x }
+@export("fx_id_u16")
+pub fn id_u16(x: u16) -> u16 { x }
+@export("fx_id_u32")
+pub fn id_u32(x: u32) -> u32 { x }
+@export("fx_id_u64")
+pub fn id_u64(x: u64) -> u64 { x }
+@export("fx_id_bool")
+pub fn id_bool(x: bool) -> bool { x }
+
+/// Reverses each kind of vector into a new one.
+/// @r out: size length(xs)
+@export("fx_rev_f64")
+pub fn rev_f64(xs: [f64], mut out: [f64]) { for i in 0..xs.len() { out[i] = xs[xs.len() - 1 - i] } }
+/// @r out: size length(xs)
+@export("fx_rev_f32")
+pub fn rev_f32(xs: [f32], mut out: [f32]) { for i in 0..xs.len() { out[i] = xs[xs.len() - 1 - i] } }
+/// @r out: size length(xs)
+@export("fx_rev_i16")
+pub fn rev_i16(xs: [i16], mut out: [i16]) { for i in 0..xs.len() { out[i] = xs[xs.len() - 1 - i] } }
+/// @r out: size length(xs)
+@export("fx_rev_i32")
+pub fn rev_i32(xs: [i32], mut out: [i32]) { for i in 0..xs.len() { out[i] = xs[xs.len() - 1 - i] } }
+/// @r out: size length(xs)
+@export("fx_rev_i64")
+pub fn rev_i64(xs: [i64], mut out: [i64]) { for i in 0..xs.len() { out[i] = xs[xs.len() - 1 - i] } }
+/// @r out: size length(xs)
+@export("fx_rev_u32")
+pub fn rev_u32(xs: [u32], mut out: [u32]) { for i in 0..xs.len() { out[i] = xs[xs.len() - 1 - i] } }
+/// @r out: size length(xs)
+@export("fx_rev_bool")
+pub fn rev_bool(xs: [bool], mut out: [bool]) { for i in 0..xs.len() { out[i] = xs[xs.len() - 1 - i] } }
+/// @r out: size length(xs)
+@export("fx_rev_u8")
+pub fn rev_u8(xs: [u8], mut out: [u8]) { for i in 0..xs.len() { out[i] = xs[xs.len() - 1 - i] } }
+
+/// Adds one in place.
+@export("fx_bump_f64")
+pub fn bump_f64(mut xs: [f64]) { for i in 0..xs.len() { xs[i] += 1.0 } }
+@export("fx_bump_i32")
+pub fn bump_i32(mut xs: [i32]) { for i in 0..xs.len() { xs[i] += 1 } }
+@export("fx_count")
+pub fn count(mut n: i32) -> bool {
+    n += 1
+    n > 2
+}
+
+/// How many are missing.
+/// @r xs: allow-na
+@export("fx_missing")
+pub fn missing(xs: [i32]) -> u64 {
+    let n = 0u64
+    for x in xs { if x == std.i32.MIN { n += 1 } }
+    n
+}
+@export("fx_div")
+pub fn div(a: i32, b: i32) -> i32 { a / b }
+@export("fx_at")
+pub fn at(xs: [f64], i: u64) -> f64 { xs[i] }
+@export("fx_big")
+pub fn big() -> u64 { 9007199254740993 }
+@export("fx_big_negative")
+pub fn big_negative() -> i64 { -9007199254740993 }
+@export("fx_na_int")
+pub fn na_int() -> i32 { std.i32.MIN }
+@export("fx_nothing")
+pub fn nothing(x: f64) { if x < 0.0 { trap_now() } }
+fn trap_now() {
+    let z: [u8] = []
+    let i = 5u64
+    if z[i] == 0 { return }
+}
+
+/// Repeats a text.
+/// @r out: string
+@export("fx_repeat")
+pub fn repeat(s: [u8], times: u32, mut out: [u8]) -> u64 {
+    let need = s.len() * times.to_u64()
+    if need <= out.len() { for i in 0..need { out[i] = s[i % s.len()] } }
+    need
+}
+/// @r out: raw
+@export("fx_zeros")
+pub fn zeros(n: u32, mut out: [u8]) -> u64 {
+    if n.to_u64() <= out.len() { for i in 0..n.to_u64() { out[i] = 0 } }
+    n.to_u64()
+}
+/// @r out: string
+@export("fx_as_text")
+pub fn as_text(xs: [u8], mut out: [u8]) -> u64 {
+    if xs.len() <= out.len() { for i in 0..xs.len() { out[i] = xs[i] } }
+    xs.len()
+}
+/// Bytes in each string.
+/// @r seqs: strings
+/// @r out: size length(seqs)
+@export("fx_nbytes")
+pub fn nbytes(seqs: [u8], ends: [u64], mut out: [i32]) {
+    for i in 0..out.len() { out[i] = seqs[ends[i]..ends[i + 1]].len().to_i32() }
+}
+@export("fx_span")
+pub fn span(x: i32) -> Span { Span { score: x, from: 7, share: 0.5, ok: x > 0 } }
+/// @r out: size length(xs)
+@export("fx_both")
+pub fn both(xs: [f64], mut out: [f64]) -> u64 {
+    for i in 0..xs.len() { out[i] = xs[i] * 2.0 }
+    xs.len()
+}
+/// @r low: size 4
+/// @r high: size 4
+@export("fx_two")
+pub fn two(x: f64, mut low: [f64], mut high: [f64]) {
+    for i in 0..4u64 {
+        low[i] = x - i.to_f64()
+        high[i] = x + i.to_f64()
+    }
+}

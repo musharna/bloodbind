@@ -1,0 +1,11 @@
+PKG_LIBS = libblood_code.a -lm
+
+$(SHLIB): libblood_code.a
+
+libblood_code.a:
+	sh ./blood-build.sh
+
+clean:
+	rm -f $(SHLIB) $(OBJECTS) libblood_code.a
+
+.PHONY: libblood_code.a clean

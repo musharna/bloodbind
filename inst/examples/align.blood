@@ -1,0 +1,11 @@
+namespace align
+
+@repr(C) @derive(Copy)
+pub struct Hit { pub score: i32, pub query_from: u64, pub query_to: u64, pub target_from: u64, pub target_to: u64, pub identical: u64, pub columns: u64 }
+
+/// Best local alignment of two proteins (BLOSUM62, gap 11 + 1 per residue).
+@export("align_proteins")
+pub fn proteins(query: [u8], target: [u8]) -> Hit {
+    let a = try { gyrase.align.align(query, target, gyrase.align.PROTEIN)? } catch { gyrase.align.TooBig { .. } => return Hit { score: 0, query_from: 0, query_to: 0, target_from: 0, target_to: 0, identical: 0, columns: 0 } }
+    Hit { score: a.score, query_from: a.query_from + 1, query_to: a.query_to, target_from: a.target_from + 1, target_to: a.target_to, identical: a.same, columns: a.columns }
+}
