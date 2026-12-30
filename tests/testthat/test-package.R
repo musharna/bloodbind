@@ -1,30 +1,39 @@
-install <- function(dir, lib) {
-  out <- suppressWarnings(system2(file.path(R.home("bin"), "R"), c("CMD", "INSTALL", "--no-docs", paste0("--library=", lib), dir),
-                                  stdout = TRUE, stderr = TRUE))
+R_cmd <- function(...) {
+  out <- suppressWarnings(system2(file.path(R.home("bin"), "R"), c("CMD", ...), stdout = TRUE, stderr = TRUE))
   list(ok = is.null(attr(out, "status")), text = paste(out, collapse = "\n"))
+}
+install <- function(dir, lib) R_cmd("INSTALL", "--no-docs", paste0("--library=", lib), dir)
+run_r <- function(code, lib) {
+  out <- system2(file.path(R.home("bin"), "Rscript"),
+                 c("--vanilla", "-e", shQuote(paste0(".libPaths(c('", lib, "', .libPaths())); ", code))), stdout = TRUE)
+  out[length(out)]
+}
+new_package <- function(name) {
+  dir <- file.path(tempfile("pkg"), name)
+  dir.create(dir, recursive = TRUE)
+  writeLines(c(paste("Package:", name), "Version: 0.0.1", "Title: Test", "Description: Test.", "License: MIT"),
+             file.path(dir, "DESCRIPTION"))
+  dir
+}
+new_library <- function() { lib <- tempfile("lib"); dir.create(lib); lib }
+everything <- function(dir) {
+  files <- sort(list.files(dir, all.files = TRUE, recursive = TRUE, include.dirs = TRUE, no.. = TRUE))
+  list(files, tools::md5sum(file.path(dir, files[!dir.exists(file.path(dir, files))])))
 }
 
 test_that("a package with Blood code installs without bloodbind and refuses stale code", {
   skip_without_blood()
-  dir <- file.path(withr_dir <- tempfile(), "bleedpkg")
-  lib <- tempfile("lib")
-  dir.create(dir, recursive = TRUE); dir.create(lib)
-  on.exit(unlink(c(withr_dir, lib), recursive = TRUE))
-  writeLines(c("Package: bleedpkg", "Version: 0.0.1", "Title: Test", "Description: Test.", "License: MIT"),
-             file.path(dir, "DESCRIPTION"))
+  dir <- new_package("bleedpkg"); lib <- new_library()
+  on.exit(unlink(c(dirname(dir), lib), recursive = TRUE))
   expect_message(use_blood(dir), "Registered 1 Blood function: bleedpkg_mean")
   expect_error(use_blood(dir), "already exist")
   first <- install(dir, lib)
   expect_true(first$ok, info = first$text)
-  got <- system2(file.path(R.home("bin"), "Rscript"),
-                 c("--vanilla", "-e", shQuote(sprintf(
-                   "library(bleedpkg, lib.loc = '%s'); cat(bleedpkg_mean(c(1, 2, 6)), 'bloodbind' %%in%% loadedNamespaces())", lib))),
-                 stdout = TRUE)
-  expect_equal(got[length(got)], "3 FALSE")
+  expect_equal(run_r("cat(bleedpkg::bleedpkg_mean(c(1, 2, 6)), 'bloodbind' %in% loadedNamespaces())", lib), "3 FALSE")
 
   code <- file.path(dir, "src", "blood", "bleedpkg.blood")
   original <- readLines(code)
-  # A changed body is fine; a changed signature is not.
+  # A changed body is fine; a changed signature or `@r` line is not.
   writeLines(sub("total / xs.len().to_f64()", "total", original, fixed = TRUE), code)
   expect_true(install(dir, lib)$ok)
   writeLines(sub("xs: [f64]", "xs: [f32]", sub("total += x", "total += x.to_f64()", original, fixed = TRUE), fixed = TRUE), code)
@@ -33,4 +42,68 @@ test_that("a package with Blood code installs without bloodbind and refuses stal
   expect_match(stale$text, "Run bloodbind::blood_register\\(\\)")
   expect_message(blood_register(dir), "Registered 1")
   expect_true(install(dir, lib)$ok)
+
+  ones <- c("namespace bleedpkg", "/// @r out: size length(xs)", '@export("bleedpkg_ones")',
+            "pub fn ones(xs: [f64], mut out: [f64]) { for i in 0..out.len() { out[i] = 1.0 } }")
+  writeLines(ones, code)
+  suppressMessages(blood_register(dir))
+  # The renamed function's old export must be gone, or this fails.
+  expect_true(install(dir, lib)$ok)
+  expect_equal(run_r("cat(bleedpkg::bleedpkg_ones(1:3))", lib), "1 1 1")
+  writeLines(sub("size length(xs)", "size 1", ones, fixed = TRUE), code)
+  expect_match(install(dir, lib)$text, "Run bloodbind::blood_register\\(\\)")
+
+  writeLines(sub("bleedpkg_ones", "ones", ones, fixed = TRUE), code)
+  expect_error(blood_register(dir), "must start with `bleedpkg_`")
+})
+
+test_that("a package's own C code keeps working, and any valid package name does", {
+  skip_without_blood()
+  dir <- new_package("My.pkg2"); lib <- new_library()
+  on.exit(unlink(c(dirname(dir), lib), recursive = TRUE))
+  dir.create(file.path(dir, "src")); dir.create(file.path(dir, "R"))
+  writeLines(c("#include <Rinternals.h>", "SEXP old(void) { return Rf_ScalarInteger(7); }"), file.path(dir, "src", "a.c"))
+  writeLines('old <- function() .Call("old", PACKAGE = "My.pkg2")', file.path(dir, "R", "old.R"))
+  writeLines(c("useDynLib(My.pkg2)", "export(old)"), file.path(dir, "NAMESPACE"))
+  suppressMessages(use_blood(dir))
+  done <- install(dir, lib)
+  expect_true(done$ok, info = done$text)
+  expect_equal(run_r("library(My.pkg2); cat(old(), My_pkg2_mean(c(1, 3)))", lib), "7 2")
+})
+
+test_that("a new package that uses roxygen2 gets a NAMESPACE that roxygen2 will take over", {
+  skip_without_blood()
+  dir <- new_package("rox")
+  on.exit(unlink(dirname(dir), recursive = TRUE))
+  cat("RoxygenNote: 7.3.2\n", file = file.path(dir, "DESCRIPTION"), append = TRUE)
+  suppressMessages(use_blood(dir))
+  made <- readLines(file.path(dir, "NAMESPACE"))
+  expect_match(made[1], "^# Generated by roxygen2")
+  expect_true(all(c("useDynLib(rox, .registration = TRUE)", "export(rox_mean)") %in% made))
+  expect_message(blood_register(dir), "managed by roxygen2")
+})
+
+test_that("a refused package is left as it was", {
+  dir <- new_package("refused")
+  on.exit(unlink(dirname(dir), recursive = TRUE))
+  bin <- Sys.getenv("BLOOD_BIN", NA)
+  before <- everything(dir)
+  Sys.setenv(BLOOD_BIN = "/nowhere/blood")
+  try(expect_error(use_blood(dir), "does not exist"))
+  Sys.setenv(BLOOD_BIN = file.path(R.home("bin"), "R"))  # a program that fails
+  try(expect_error(use_blood(dir), "Compiling the Blood code failed"))
+  if (is.na(bin)) Sys.unsetenv("BLOOD_BIN") else Sys.setenv(BLOOD_BIN = bin)
+  expect_identical(everything(dir), before)
+
+  skip_without_blood()
+  dir.create(file.path(dir, "src")); dir.create(file.path(dir, "R"))
+  init <- file.path(dir, "src", "init.c")
+  writeLines("void R_init_refused(void *dll) {}", init)
+  before <- everything(dir)
+  expect_error(use_blood(dir), "init.c already registers")
+  expect_identical(everything(dir), before)
+  unlink(init)
+  writeLines("mine <- 1", file.path(dir, "R", "bloodbind.R"))
+  expect_error(use_blood(dir), "already exist: R/bloodbind.R")
+  expect_identical(readLines(file.path(dir, "R", "bloodbind.R")), "mine <- 1")
 })

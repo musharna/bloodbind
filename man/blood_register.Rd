@@ -13,7 +13,7 @@ blood_register(path = ".")
 \code{path}, invisibly.
 }
 \description{
-Run this after adding, removing or changing an \verb{@export} function in \code{src/blood}. It writes
-\code{src/bloodbind.c}, \code{src/bloodbind.h}, \code{src/blood_api.h} and \code{R/bloodbind.R}, and adds the
-functions to \code{NAMESPACE}. Installation stops if this step was forgotten.
+Run this after adding, removing or changing an \verb{@export} function or an \verb{@r} line in \code{src/blood}.
+It writes \code{src/bloodbind.c}, \code{src/bloodbind.h}, \code{src/blood/signatures.txt} and \code{R/bloodbind.R},
+and updates the exports in \code{NAMESPACE}. Installation stops if this step was forgotten.
 }

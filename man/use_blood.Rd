@@ -14,6 +14,13 @@ use_blood(path = ".")
 }
 \description{
 Creates \code{src/blood} with a small example function, the files that compile it when the package is
-installed, and then runs \code{\link[=blood_register]{blood_register()}}. Files that already exist are never replaced.
-The finished package does not need bloodbind, but installing it from source needs Blood.
+installed, and then runs \code{\link[=blood_register]{blood_register()}}. Existing files are never replaced, and if anything
+fails the package is left as it was.
+}
+\details{
+Every exported name must start with the package's name and an underscore (with any dots in the
+name as underscores). The finished package does not need bloodbind, but installing it from source
+needs Blood.
+
+A package whose compiled code is already registered in C, as Rcpp and cpp11 do, cannot be used.
 }

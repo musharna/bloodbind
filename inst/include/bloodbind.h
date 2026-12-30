@@ -1,9 +1,11 @@
-/* Converts between R values and the types Blood exports. Copied into each package that uses
+/* Copied by bloodbind. Do not edit.
+   Converts between R values and the types Blood exports. Copied into each package that uses
    bloodbind, so that package does not depend on bloodbind.
    Blood never calls R: every R error below is raised before the call or after it has returned. */
 #ifndef BLOODBIND_H
 #define BLOODBIND_H
 
+#include <float.h>
 #include <limits.h>
 #include <math.h>
 #include <stdbool.h>
@@ -16,7 +18,7 @@
 #include <R_ext/Rdynload.h>
 
 #define BB_UNUSED __attribute__((unused))
-#define BB_MAX_WHOLE 9007199254740992LL /* 2^53: whole numbers above this are not exact in R */
+#define BB_MAX_WHOLE 9007199254740991LL /* 2^53 - 1: R may already have rounded anything larger */
 #define BB_MAX_EXACT ((double) BB_MAX_WHOLE)
 
 extern int32_t blood_last_trap_code(void);
@@ -52,7 +54,12 @@ BB_UNUSED static double bb_real_at(SEXP x, R_xlen_t i) {
 BB_UNUSED static double bb_whole_at(SEXP x, R_xlen_t i, const char *arg, double lo, double hi) {
   double v = bb_real_at(x, i);
   if (ISNAN(v)) Rf_error("`%s` has a missing value (element %.0f)", arg, (double) i + 1);
-  if (v != trunc(v)) Rf_error("`%s` must hold whole numbers; element %.0f is %g", arg, (double) i + 1, v);
+  if (v != trunc(v)) {
+    /* 0.1 * 3 * 10 would print as "3" */
+    if (fabs(v - nearbyint(v)) < 1e-5 * fmax(1, fabs(v)))
+      Rf_error("`%s` must hold whole numbers; element %.0f is %.17g", arg, (double) i + 1, v);
+    Rf_error("`%s` must hold whole numbers; element %.0f is %g", arg, (double) i + 1, v);
+  }
   if (v < lo || v > hi)
     Rf_error("`%s` is out of range: element %.0f is %.0f, allowed %.0f to %.0f", arg, (double) i + 1, v, lo, hi);
   return v;
@@ -193,18 +200,23 @@ BB_UNUSED static SEXP bb_done_f64(bb_buf_f64 b, const char *what) { (void) what;
 
 BB_BUF(f32, float)
 
-BB_UNUSED static float bb_narrow(double v) { return ISNAN(v) ? NAN : (float) v; }
+BB_UNUSED static float bb_narrow(double v, const char *arg, size_t i) {
+  if (ISNAN(v)) return NAN;
+  if (R_FINITE(v) && fabs(v) > FLT_MAX)
+    Rf_error("`%s` is too large for f32: element %.0f is %g", arg, (double) i + 1, v);
+  return (float) v;
+}
 
 BB_UNUSED static float *bb_read_f32(SEXP x, const char *arg, size_t *n) {
   const double *in = bb_in_f64(x, arg, n);
   if (*n == 0) return NULL;
   float *out = (float *) R_alloc(*n, sizeof(float));
-  for (size_t i = 0; i < *n; i++) out[i] = bb_narrow(in[i]);
+  for (size_t i = 0; i < *n; i++) out[i] = bb_narrow(in[i], arg, i);
   return out;
 }
 
 BB_UNUSED static const float *bb_in_f32(SEXP x, const char *arg, size_t *n) { return bb_read_f32(x, arg, n); }
-BB_UNUSED static float bb_scalar_f32(SEXP x, const char *arg) { return bb_narrow(bb_scalar_f64(x, arg)); }
+BB_UNUSED static float bb_scalar_f32(SEXP x, const char *arg) { return bb_narrow(bb_scalar_f64(x, arg), arg, 0); }
 BB_UNUSED static SEXP bb_wrap_f32(float v, const char *what) { (void) what; return Rf_ScalarReal((double) v); }
 
 BB_UNUSED static bb_buf_f32 bb_new_f32(size_t n) {
@@ -347,10 +359,37 @@ BB_UNUSED static SEXP bb_done_bool(bb_buf_bool b, const char *what) {
 
 BB_BUF(u8, uint8_t)
 
+BB_UNUSED static int bb_valid_utf8(const uint8_t *p, size_t n) {
+  size_t i = 0;
+  while (i < n) {
+    uint8_t c = p[i];
+    size_t len = c < 0x80 ? 1 : c >= 0xC2 && c <= 0xDF ? 2 : (c & 0xF0) == 0xE0 ? 3 : c >= 0xF0 && c <= 0xF4 ? 4 : 0;
+    if (len == 0 || len > n - i) return 0;
+    for (size_t k = 1; k < len; k++) if ((p[i + k] & 0xC0) != 0x80) return 0;
+    if ((c == 0xE0 && p[i + 1] < 0xA0) || (c == 0xED && p[i + 1] > 0x9F) ||
+        (c == 0xF0 && p[i + 1] < 0x90) || (c == 0xF4 && p[i + 1] > 0x8F)) return 0;
+    i += len;
+  }
+  return 1;
+}
+
 BB_UNUSED static const char *bb_utf8(SEXP s, const char *arg, R_xlen_t i) {
   if (s == NA_STRING) Rf_error("`%s` has a missing value (element %.0f)", arg, (double) i + 1);
   if (Rf_getCharCE(s) == CE_BYTES) Rf_error("`%s` has a string with no known encoding (element %.0f)", arg, (double) i + 1);
-  return Rf_translateCharUTF8(s);
+  const char *in = CHAR(s), *p = in, *out = in;
+  while (*p && (unsigned char) *p < 0x80) p++;
+  if (!*p) return in;
+  if (Rf_getCharCE(s) == CE_NATIVE) {
+    /* Bytes the session's locale cannot read are replaced, here by "." and then by "?". */
+    out = Rf_reEnc(in, CE_NATIVE, CE_UTF8, 2);
+    if (strcmp(out, Rf_reEnc(in, CE_NATIVE, CE_UTF8, 3)) != 0)
+      Rf_error("`%s` has text this session's locale cannot read (element %.0f); set its Encoding()", arg, (double) i + 1);
+  } else if (Rf_getCharCE(s) != CE_UTF8) {
+    out = Rf_translateCharUTF8(s);
+  }
+  if (!bb_valid_utf8((const uint8_t *) out, strlen(out)))
+    Rf_error("`%s` has text that is not valid UTF-8 (element %.0f); set its Encoding()", arg, (double) i + 1);
+  return out;
 }
 
 BB_UNUSED static const uint8_t *bb_in_u8(SEXP x, const char *arg, size_t *n) {
@@ -422,6 +461,13 @@ BB_UNUSED static size_t bb_size(SEXP x, const char *arg) {
   return (size_t) v;
 }
 
+/* Zeroed, so that a function which reports more than it wrote cannot reveal old memory. */
+BB_UNUSED static uint8_t *bb_bytes(size_t n) {
+  uint8_t *p = (uint8_t *) R_alloc(n, 1);
+  memset(p, 0, n);
+  return p;
+}
+
 BB_UNUSED static size_t bb_result_size(uint64_t n) {
   if (n > (uint64_t) R_XLEN_T_MAX) Rf_error("the result needs %.0f bytes, more than R can hold", (double) n);
   return (size_t) n;
@@ -431,20 +477,6 @@ BB_UNUSED static SEXP bb_out_raw(const uint8_t *p, size_t n) {
   SEXP s = Rf_allocVector(RAWSXP, (R_xlen_t) n);
   if (n) memcpy(RAW(s), p, n);
   return s;
-}
-
-BB_UNUSED static int bb_valid_utf8(const uint8_t *p, size_t n) {
-  size_t i = 0;
-  while (i < n) {
-    uint8_t c = p[i];
-    size_t len = c < 0x80 ? 1 : c >= 0xC2 && c <= 0xDF ? 2 : (c & 0xF0) == 0xE0 ? 3 : c >= 0xF0 && c <= 0xF4 ? 4 : 0;
-    if (len == 0 || len > n - i) return 0;
-    for (size_t k = 1; k < len; k++) if ((p[i + k] & 0xC0) != 0x80) return 0;
-    if ((c == 0xE0 && p[i + 1] < 0xA0) || (c == 0xED && p[i + 1] > 0x9F) ||
-        (c == 0xF0 && p[i + 1] < 0x90) || (c == 0xF4 && p[i + 1] > 0x8F)) return 0;
-    i += len;
-  }
-  return 1;
 }
 
 BB_UNUSED static SEXP bb_out_string(const uint8_t *p, size_t n) {

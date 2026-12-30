@@ -36,6 +36,63 @@ test_that("mistakes in `@r` lines are reported", {
   expect_error(one(two, "@r out: raw"), "cannot be combined")
 })
 
+test_that("mistakes that would give a wrong answer are refused", {
+  sized <- "extern double a_f(const double *xs_ptr, size_t xs_len, double *value_ptr, size_t value_len);"
+  expect_error(one(sized, "@r value: size length(x)"), "uses `x`, which is not one of the arguments")
+  expect_error(one(sized, "@r value: size length(xs)"), "rename the parameter `value`")
+  expect_equal(one(sub("double a_f", "void a_f", sized), "@r value: size length(xs) # note")$params[[2]]$size, "length(xs)")
+})
+
+test_that("a raw pointer is not mistaken for a `mut` number", {
+  f <- parse_header(header("extern void a_f(double *p, uint64_t n);"))[[1]]
+  sig <- function(...) signature_text(c(...))
+  expect_silent(check_signature(f, sig("pub fn f(mut p: f64, // first", "  n: u64) {")))
+  for (type in c("MutPtr<f64>", "std.ffi.MutPtr<f64>", "Option<MutPtr<f64>>", "mut_f64", "Alias")) {
+    expect_error(check_signature(f, sig(sprintf("pub fn f(p: %s, n: u64) {", type))), "`p` is a pointer in C", info = type)
+  }
+  skip_without_blood()
+  expect_error(blood_source('@export("p_f")
+pub fn f(p: std.ffi.MutPtr<f64>, n: u64) { provide { std.Unsafe } { for i in 0..n { p.add(i).write(7.0) } } }'),
+               "cannot call `p_f`: `p` is a pointer in C")
+})
+
+test_that("`@r` lines are never dropped silently", {
+  file <- tempfile(fileext = ".blood")
+  on.exit(unlink(file))
+  writeLines(c("/// @r out: size 1", "// a note", '@inline @export( "a_f" )', "pub fn f(mut out: [f64]) {}"), file)
+  expect_equal(read_annotations(file)$a_f$specs, c(out = "size 1"))
+  writeLines(c("/// @r out: size 1", "", '@export("a_f")', "pub fn f(mut out: [f64]) {}"), file)
+  expect_error(read_annotations(file), ":1: this `@r` line is not directly above")
+})
+
+test_that("exports may share the names of C and R functions", {
+  skip_without_blood()
+  e <- new.env()
+  blood_source('
+@export("gamma")
+pub fn gamma(x: f64) -> f64 { x * 100.0 }
+@export("crc32")
+pub fn crc(xs: [u8]) -> u32 { 42 }
+@export("index")
+pub fn index(x: i32) -> i32 { x + 1 }
+@export("size")
+pub fn size(x: i32) -> i32 { x + 2 }
+/// @r out: size length(xs)
+@export("length")
+pub fn length(xs: [f64], mut out: [f64]) { for i in 0..xs.len() { out[i] = 1.0 } }', env = e)
+  expect_equal(e$gamma(5), 500)
+  expect_equal(e$crc32("hello"), 42)
+  expect_equal(e$index(1L), 2)
+  expect_equal(e$size(1L), 3)
+  expect_equal(e$length(c(5, 6)), c(1, 1))
+  expect_equal(sort(ls(e)), sort(c("crc32", "gamma", "index", "length", "size")))
+})
+
+test_that("help text is escaped for R", {
+  f <- one("extern void a_f(const double *xs_ptr, size_t xs_len);", "Keeps {50%} of `xs` @ \\alpha")
+  expect_true("#' Keeps \\{50\\%\\} of \\code{xs} @@ \\\\alpha" %in% roxygen_block(f, "xs"))
+})
+
 test_that("argument names that R reserves still work", {
   skip_without_blood()
   e <- new.env()

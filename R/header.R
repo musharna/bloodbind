@@ -8,12 +8,13 @@ scalar_tags <- c(double = "f64", float = "f32", bool = "bool",
                  int8_t = "i8", int16_t = "i16", int32_t = "i32", int64_t = "i64",
                  uint8_t = "u8", uint16_t = "u16", uint32_t = "u32", uint64_t = "u64")
 
-parse_header <- function(lines) {
+# `prefix` is what blood_source() puts before each exported name; messages and R functions drop it.
+parse_header <- function(lines, prefix = "") {
   text <- paste(lines, collapse = "\n")
   text <- gsub("(?s)/\\*.*?\\*/", " ", text, perl = TRUE)
   structs <- parse_structs(text)
   protos <- regmatches(text, gregexpr("(?m)^extern (?!\")[^;]+;", text, perl = TRUE))[[1]]
-  funs <- lapply(protos, parse_prototype, structs = structs)
+  funs <- lapply(protos, parse_prototype, structs = structs, prefix = prefix)
   names(funs) <- vapply(funs, `[[`, "", "symbol")
   funs[setdiff(names(funs), runtime_symbols)]
 }
@@ -33,15 +34,15 @@ parse_structs <- function(text) {
   out
 }
 
-parse_prototype <- function(proto, structs) {
+parse_prototype <- function(proto, structs, prefix) {
   proto <- gsub("\\s+", " ", proto)
   m <- regmatches(proto, regexec("^extern (.*?)(\\w+)\\((.*)\\);$", proto, perl = TRUE))[[1]]
   if (!length(m)) stop("cannot read this line of the Blood header: ", proto, call. = FALSE)
   symbol <- m[3]
   ret <- trimws(m[2])
   if (symbol %in% runtime_symbols) return(list(symbol = symbol))
-  list(symbol = symbol, prototype = proto, ret = return_type(ret, symbol, structs),
-       params = parse_params(m[4], symbol))
+  name <- if (startsWith(symbol, prefix)) substring(symbol, nchar(prefix) + 1L) else symbol
+  list(symbol = symbol, name = name, ret = return_type(ret, name, structs), params = parse_params(m[4], name))
 }
 
 return_type <- function(ret, symbol, structs) {

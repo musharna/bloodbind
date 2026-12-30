@@ -6,7 +6,7 @@
 \alias{bloodbind-package}
 \title{bloodbind: Call Blood Code from R}
 \description{
-Compiles functions written in the Blood programming language and calls them as ordinary R functions. Generates the C and R code between the two languages, checks and converts arguments (including missing values), and turns a crash inside Blood into an R error.
+Compiles functions written in the Blood programming language and calls them as ordinary R functions. Generates the C and R code between the two languages, checks and converts arguments (including missing values), and turns Blood runtime errors into R errors.
 }
 \seealso{
 Useful links:

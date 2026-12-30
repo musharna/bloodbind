@@ -1,3 +1,5 @@
+// blood_source(file = "align.blood", deps = 'Dep { name: "gyrase", source: .Git {
+//   url: "https://github.com/zaydiscold/gyrase", tag: "v0.4.0" }, allow_ffi: true }')
 namespace align
 
 @repr(C) @derive(Copy)

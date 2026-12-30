@@ -1,7 +1,7 @@
 # bloodbind
 
 Call [Blood](https://github.com/anomalyco/blood) code from R. bloodbind compiles Blood functions,
-converts the arguments and results, and turns a crash inside Blood into an R error.
+converts the arguments and results, and turns a Blood runtime error into an R error.
 
 Early version, for Blood 0.0.27, which is itself pre-alpha. Runs on Linux and macOS, not Windows.
 
@@ -36,8 +36,12 @@ running_total(c(1, 2, 3))
 ## In a package
 
 `use_blood()` adds a `src/blood` folder and an example function to an R package. After changing an
-exported function, run `blood_register()`. The finished package does not need bloodbind, but
-installing it from source needs Blood.
+exported function or an `@r` line, run `blood_register()`. The finished package does not need
+bloodbind, but installing it from source needs Blood.
+
+- Exported names start with the package's name: `mypkg_mean`.
+- Packages that use Rcpp or cpp11 are refused, because both register the compiled code themselves.
+- `R CMD check` warns about `_exit` and `printf`, which are in Blood's runtime.
 
 ## Types
 
@@ -45,10 +49,10 @@ installing it from source needs Blood.
 |---|---|
 | `f64`, `f32` | numeric; `NA` arrives as a NaN |
 | `i8` to `i32`, `u8`, `u16` | integer |
-| `i64`, `u32`, `u64` | numeric, exact up to 2^53; anything larger is an error |
+| `i64`, `u32`, `u64` | numeric; 2^53 or larger is an error |
 | `bool` | logical |
 | `[u8]` | a string (as UTF-8) or a raw vector |
-| `[T]`, `mut [T]` | a vector; a `mut` one is copied, and the changed copy is returned |
+| `[T]`, `mut [T]` | a vector; a `mut` one is copied, and the changed copy is returned (raw for `mut [u8]`) |
 | returned struct of numbers and `bool` | named list |
 
 `NA` is an error for integers, `bool` and strings. Pointers, callbacks and struct arguments are refused.
@@ -57,12 +61,16 @@ A comment `/// @r name: spec` above a function changes how one parameter is hand
 
 | Spec | Meaning |
 |---|---|
-| `size <R expression>` | `mut` slice that is only a result, with this length |
+| `size <R expression>` | `mut` slice that is only a result; its length, computed from the other arguments |
 | `string`, `raw` | `mut [u8]` result of unknown length; the function returns the length it needs and may be called twice |
 | `strings` | character vector, as `name: [u8]` followed by its offsets `[u64]` |
 | `allow-na` | `i32` that accepts `NA`, as the smallest `i32` |
 
-R cannot interrupt a Blood function while it runs.
+## Limits
+
+- R cannot interrupt a Blood function while it runs.
+- Very deep recursion overflows the stack, which can end the R session.
+- After a runtime error, memory that Blood had allocated is not freed.
 
 `inst/examples/align.blood` calls the protein aligner of [gyrase](https://github.com/zaydiscold/gyrase).
 

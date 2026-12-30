@@ -17,6 +17,10 @@ pub fn div(a: i32, b: i32) -> i32 {
     a / b
 }', env = e)
   expect_error(e$ln_div(1L, 0L), "code.blood:4")
+  file <- file.path(tempdir(), "mine.blood")
+  writeLines(c('@export("ln_div")', "pub fn div(a: i32, b: i32) -> i32 {", "    a / b", "}"), file)
+  blood_source(file = file, env = e)
+  expect_error(e$ln_div(1L, 0L), "mine.blood:3")
 })
 
 test_that("two compiled pieces of code do not share crashes", {

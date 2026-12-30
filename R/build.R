@@ -7,7 +7,7 @@ blood_path <- function() {
   set <- Sys.getenv("BLOOD_BIN")
   if (nzchar(set)) {
     if (!file.exists(set)) stop("BLOOD_BIN is set to ", set, ", which does not exist", call. = FALSE)
-    return(set)
+    return(normalizePath(set))
   }
   found <- c(unname(Sys.which("blood")), path.expand("~/.blood/bin/blood"))
   found <- found[nzchar(found) & file.exists(found)]
@@ -61,26 +61,30 @@ blood_source <- function(code = NULL, file = NULL, env = parent.frame(), deps = 
   if (is.null(code) == is.null(file)) stop("give either `code` or `file`", call. = FALSE)
   if (!is.null(file)) code <- readLines(file, warn = FALSE, encoding = "UTF-8")
   code <- unlist(strsplit(enc2utf8(code), "\n", fixed = TRUE))
-  symbols <- sub('^\\s*@export\\("([^"]+)"\\).*$', "\\1", grep('^\\s*@export\\("', code, value = TRUE))
-  if (!length(symbols)) stop('the code has no `@export("name")` function', call. = FALSE)
+  exports <- grep(export_line, code, perl = TRUE)
+  if (!length(exports)) stop('the code has no `@export("name")` function', call. = FALSE)
 
   dir <- tempfile("bloodbind_")
   dir.create(file.path(dir, "blood"), recursive = TRUE)
   id <- basename(dir)
-  if (!any(grepl("^\\s*namespace\\b", code))) {
-    # Reuse an empty first line, so line numbers in error messages match the user's code.
-    code <- c(paste("namespace", id), if (nzchar(trimws(code[1]))) code else code[-1])
-  }
-  source_file <- file.path(dir, "blood", "code.blood")
-  writeLines(code, source_file, useBytes = TRUE)
-  writeLines(manifest(id, symbols, deps), file.path(dir, "blood", "package.blood"), useBytes = TRUE)
+  file_name <- if (!is.null(file) && grepl("^\\w+\\.blood$", basename(file))) basename(file) else "code.blood"
+  if (file_name == "package.blood") file_name <- "code.blood"
+  original <- file.path(dir, file_name)
+  writeLines(code, original, useBytes = TRUE)
+  # The prefix keeps an export called `gamma` or `crc32` from reaching a C function of that name.
+  prefix <- "bloodbind_"
+  code[exports] <- sub('(@export\\(\\s*")', paste0("\\1", prefix), code[exports])
+  # On the first line, so that line numbers in error messages match the user's code.
+  if (!any(grepl("^\\s*namespace\\b", code))) code[1] <- paste0("namespace ", id, "; ", code[1])
+  writeLines(code, file.path(dir, "blood", file_name), useBytes = TRUE)
+  writeLines(manifest(id, paste0(prefix, "*"), deps), file.path(dir, "blood", "package.blood"), useBytes = TRUE)
 
   if (length(deps)) {
     run(blood_path(), c("pkg", "lock"), file.path(dir, "blood"), "Fetching the packages in `deps`")
   }
   header <- file.path(dir, "blood_api.h")
   blood_build(file.path(dir, "blood"), id, header, file.path(dir, "libblood_code.a"), cpu)
-  funs <- describe_all(header, source_file)
+  funs <- describe_all(header, original, prefix)
   writeLines(generate_c(funs, readLines(header), id), file.path(dir, "glue.c"))
   file.copy(system.file("include", "bloodbind.h", package = "bloodbind", mustWork = TRUE), dir)
   writeLines("PKG_LIBS = libblood_code.a -lm", file.path(dir, "Makevars"))
@@ -89,15 +93,22 @@ blood_source <- function(code = NULL, file = NULL, env = parent.frame(), deps = 
 
   dll <- dyn.load(file.path(dir, lib))
   native <- getDLLRegisteredRoutines(dll)$.Call
-  scope <- list2env(unclass(native), parent = globalenv())
-  eval(parse(text = generate_r(funs), keep.source = FALSE), scope)
-  for (s in names(funs)) assign(s, get(s, scope, inherits = FALSE), envir = env)
-  invisible(names(funs))
+  # `size` expressions find base R first, even if the Blood code exports a function called `length`.
+  scope <- list2env(unclass(native), parent = baseenv())
+  made <- new.env(parent = scope)
+  eval(parse(text = generate_r(funs), keep.source = FALSE), made)
+  created <- vapply(funs, `[[`, "", "name", USE.NAMES = FALSE)
+  for (s in created) {
+    f <- get(s, made, inherits = FALSE)
+    environment(f) <- scope
+    assign(s, f, envir = env)
+  }
+  invisible(created)
 }
 
 manifest <- function(name, symbols, deps = character()) {
   c("Package {", sprintf('    name: "%s"', name),
-    sprintf("    ffi: Ffi { symbols: [%s] }", paste0('"', symbols, '"', collapse = ", ")),
+    sprintf('    ffi: Ffi { symbols: ["%s"] }', symbols),
     if (length(deps)) c("    deps: [", paste0("        ", deps), "    ]"),
     "}")
 }

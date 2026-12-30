@@ -1,14 +1,13 @@
 test_that("numbers of every size make the round trip, up to their limits", {
   skip_without_blood()
   limits <- list(i8 = c(-128, 127), i16 = c(-32768, 32767), i32 = c(-2147483647, 2147483647),
-                 i64 = c(-2^53, 2^53), u8 = c(0, 255), u16 = c(0, 65535), u32 = c(0, 2^32 - 1), u64 = c(0, 2^53))
+                 i64 = c(1 - 2^53, 2^53 - 1), u8 = c(0, 255), u16 = c(0, 65535), u32 = c(0, 2^32 - 1), u64 = c(0, 2^53 - 1))
   for (type in names(limits)) {
     f <- get(paste0("fx_id_", type))
     for (v in limits[[type]]) expect_equal(f(v), v, info = type)
     lo <- limits[[type]][1]; hi <- limits[[type]][2]
-    step <- if (hi == 2^53) 2 else 1
-    expect_error(f(hi + step), "out of range", info = type)
-    expect_error(f(lo - step), "out of range", info = type)
+    expect_error(f(hi + 1), "out of range", info = type)
+    expect_error(f(lo - 1), "out of range", info = type)
     expect_error(f(1.5), "whole numbers", info = type)
     expect_error(f(NA_real_), "missing value", info = type)
     expect_error(f(NA), "missing value", info = type)
@@ -33,6 +32,10 @@ test_that("doubles keep NA, NaN and infinities", {
   expect_equal(fx_id_f32(0.1), 0.1, tolerance = 1e-7)
   expect_true(is.nan(fx_id_f32(NA)))
   expect_error(fx_sum(TRUE), "must be numeric, not logical")
+  expect_error(fx_id_f32(1e300), "too large for f32")
+  expect_identical(fx_id_f32(-Inf), -Inf)
+  # Prints as 3 unless enough digits are shown.
+  expect_error(fx_id_i32(0.1 * 3 * 10), "3.0000000000000004", fixed = TRUE)
 })
 
 test_that("vectors of every kind come back reversed", {

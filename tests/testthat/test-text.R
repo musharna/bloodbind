@@ -17,6 +17,20 @@ test_that("text crosses as UTF-8 whatever its encoding in R", {
   expect_identical(fx_repeat(latin, 1), "\u00e9")
 })
 
+test_that("text the session cannot read is refused, not rewritten", {
+  skip_without_blood()
+  expect_error(fx_nbytes(c("a", "caf\xe9")), "not valid UTF-8 \\(element 2\\)")
+  old <- Sys.getlocale("LC_CTYPE")
+  on.exit(Sys.setlocale("LC_CTYPE", old))
+  native <- rawToChar(as.raw(c(0x63, 0xc3, 0xa9)))
+  marked <- native
+  Encoding(marked) <- "UTF-8"
+  Sys.setlocale("LC_CTYPE", "C")
+  expect_error(fx_nbytes(native), "locale cannot read")
+  expect_identical(fx_nbytes(marked), 3L)
+  expect_identical(fx_nbytes("plain"), 5L)
+})
+
 test_that("missing or malformed text is refused", {
   skip_without_blood()
   expect_error(fx_repeat(NA_character_, 1), "missing value")
