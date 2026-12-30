@@ -113,4 +113,11 @@ test_that("compiler errors and missing exports are passed on", {
   expect_error(blood_source("pub fn f() {}"), "no `@export")
   expect_error(blood_source('@export("x_f")\npub fn f() -> i32 { "a" }'), "Compiling the Blood code failed")
   expect_error(blood_source(), "either")
+  many <- sprintf('@export("x_%d")\npub fn f%d() -> i32 { "a" }', 1:12, 1:12)
+  said <- conditionMessage(tryCatch(blood_source(many), error = identity))
+  expect_gt(nchar(said), 2000)
+  printed <- suppressWarnings(system2(file.path(R.home("bin"), "Rscript"), c("--vanilla", "-e", shQuote(
+    "e <- asNamespace('bloodbind')$stop_in_full; e(strrep('a', 3000), 'END')")), stdout = TRUE, stderr = TRUE,
+    env = paste0("R_LIBS=", paste(.libPaths(), collapse = ":"))))
+  expect_match(paste(printed, collapse = ""), "aEND")
 })

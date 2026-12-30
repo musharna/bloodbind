@@ -23,9 +23,16 @@ run <- function(cmd, args, dir, what, env = character()) {
   out <- suppressWarnings(system2(cmd, shQuote(args), stdout = TRUE, stderr = TRUE, env = env))
   status <- attr(out, "status")
   if (!is.null(status) && status != 0L) {
-    stop(what, " failed:\n", paste(out, collapse = "\n"), call. = FALSE)
+    stop_in_full(what, " failed:\n", paste(out, collapse = "\n"))
   }
   invisible(out)
+}
+
+# R cuts error messages at 1,000 characters, which can lose the compiler's advice.
+stop_in_full <- function(...) {
+  old <- options(warning.length = 8170L)
+  on.exit(options(old))
+  stop(..., call. = FALSE)
 }
 
 blood_build <- function(dir, pkg, header, lib, cpu) {

@@ -91,7 +91,7 @@ blood_register <- function(path = ".") {
       hint <- if (grepl("does not admit C symbol", conditionMessage(e), fixed = TRUE)) {
         paste0("\nExported names in this package must start with `", symbol_prefix(pkg), "`.")
       }
-      stop(conditionMessage(e), hint, call. = FALSE)
+      stop_in_full(conditionMessage(e), hint)
     })
   funs <- describe_all(header, blood_files(file.path(src, "blood")))
   c_code <- generate_c(funs, readLines(header), pkg)
