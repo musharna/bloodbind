@@ -3,7 +3,7 @@
 Call [Blood](https://github.com/anomalyco/blood) code from R. bloodbind compiles Blood functions,
 converts the arguments and results, and turns a Blood runtime error into an R error.
 
-Early version, for Blood 0.0.27, which is itself pre-alpha. Runs on Linux and macOS, not Windows.
+Early version, tested with Blood 0.0.27 and 0.0.28, which is itself pre-alpha. Runs on Linux and macOS, not Windows.
 
 ## Install
 

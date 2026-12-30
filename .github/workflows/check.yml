@@ -13,13 +13,15 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - {os: ubuntu-latest, r: release}
-          - {os: ubuntu-latest, r: devel}
-          - {os: ubuntu-latest, r: "4.1"}
-          - {os: ubuntu-24.04-arm, r: release}
-          - {os: macos-15, r: release}
+          - {os: ubuntu-latest, r: release, blood: 0.0.28}
+          - {os: ubuntu-latest, r: devel, blood: 0.0.28}
+          - {os: ubuntu-latest, r: "4.1", blood: 0.0.28}
+          - {os: ubuntu-24.04-arm, r: release, blood: 0.0.28}
+          - {os: macos-15, r: release, blood: 0.0.28}
+          - {os: ubuntu-latest, r: release, blood: 0.0.27}
     env:
       BLOODBIND_REQUIRE_BLOOD: "1"
+      BLOOD_VERSION: ${{ matrix.blood }}
     steps:
       - uses: actions/checkout@v4
       - uses: r-lib/actions/setup-r@v2
@@ -28,8 +30,8 @@ jobs:
           use-public-rspm: true
       - name: Install Blood
         run: |
-          curl -fsSLo "$RUNNER_TEMP/install.sh" https://raw.githubusercontent.com/anomalyco/blood/v0.0.27/tools/install/install.sh
-          sh "$RUNNER_TEMP/install.sh" --version 0.0.27
+          curl -fsSLo "$RUNNER_TEMP/install.sh" https://raw.githubusercontent.com/anomalyco/blood/v$BLOOD_VERSION/tools/install/install.sh
+          sh "$RUNNER_TEMP/install.sh" --version "$BLOOD_VERSION"
           echo "$HOME/.blood/bin" >> "$GITHUB_PATH"
           "$HOME/.blood/bin/blood" --version
           clang --version
